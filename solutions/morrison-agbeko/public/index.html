@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Workflow Status Playground</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <header>
+      <h1>Workflow Status Playground</h1>
+      <p class="subtitle">Statuses: todo, in_progress, done. Use quick actions or the dropdown to try any transition (invalid ones show an error).</p>
+    </header>
+
+    <section class="add-item">
+      <h2>Add item</h2>
+      <form id="add-form">
+        <input type="text" id="new-title" placeholder="Item title" required>
+        <button type="submit">Add</button>
+      </form>
+    </section>
+
+    <div id="message" class="message" role="alert" aria-live="polite"></div>
+
+    <section class="items">
+      <h2>Items</h2>
+      <ul id="items-list"></ul>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
