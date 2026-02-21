@@ -1,8 +1,11 @@
 /**
- * Frontend: load items, add item, attempt transitions, show clear success/error feedback.
+ * Frontend: load workflow config, items, add item, transitions, transition history, clear feedback.
  */
 
 const API = '/api';
+
+/** Current workflow config from server (validStatuses, allowedTransitions). */
+let workflowConfig = { validStatuses: ['todo', 'in_progress', 'done'], allowedTransitions: {} };
 
 function showMessage(text, isError = false) {
   const el = document.getElementById('message');
@@ -23,6 +26,13 @@ async function parseJson(res) {
   } catch {
     throw new Error('Server did not return valid JSON. Is the app running? Run `npm start` and open http://localhost:3000');
   }
+}
+
+async function fetchWorkflowConfig() {
+  const res = await fetch(`${API}/workflow`);
+  const data = await parseJson(res);
+  if (!res.ok || !data) throw new Error(data?.message || 'Failed to load workflow config');
+  return data;
 }
 
 async function fetchItems() {
@@ -63,40 +73,78 @@ async function transitionItem(id, status) {
   return data;
 }
 
+function formatStatusLabel(status) {
+  return (status || '').replace(/_/g, ' ');
+}
+
+function formatHistoryTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  } catch {
+    return iso;
+  }
+}
+
 function renderItem(item) {
   const li = document.createElement('li');
   li.className = 'item';
   li.dataset.id = item.id;
 
+  const allowed = item.allowedNextStatuses || [];
   const quickActions =
-    item.allowedNextStatuses?.length > 0
-      ? item.allowedNextStatuses
-          .map(
-            (s) =>
-              `<button type="button" data-status="${s}">→ ${s.replace('_', ' ')}</button>`
-          )
+    allowed.length > 0
+      ? allowed
+          .map((s) => `<button type="button" class="btn-transition" data-status="${escapeHtml(s)}">→ ${escapeHtml(formatStatusLabel(s))}</button>`)
           .join('')
       : '';
 
-  const statusClass = (item.status && /^todo|in_progress|done$/.test(item.status))
+  const statusClass = item.status && workflowConfig.validStatuses.includes(item.status)
     ? `item-status status-${item.status}`
     : 'item-status';
+
+  const options = workflowConfig.validStatuses.map((s) => {
+    const disabled = s === item.status ? ' disabled' : '';
+    return `<option value="${escapeHtml(s)}"${disabled}>${escapeHtml(formatStatusLabel(s))}</option>`;
+  }).join('');
+
+  const history = item.history || [];
+  const historyHtml = history.length > 0
+    ? `
+    <div class="item-history">
+      <button type="button" class="history-toggle" aria-expanded="false" aria-controls="history-${item.id}">
+        <span class="history-toggle-text">Show transition history</span>
+        <span class="history-count">${history.length}</span>
+      </button>
+      <ul id="history-${item.id}" class="history-list" hidden>
+        ${history.slice().reverse().map((h) => `
+          <li class="history-entry">
+            <span class="history-transition">${escapeHtml(h.from)} → ${escapeHtml(h.to)}</span>
+            <time class="history-time" datetime="${escapeHtml(h.at)}">${escapeHtml(formatHistoryTime(h.at))}</time>
+          </li>
+        `).join('')}
+      </ul>
+    </div>
+    `
+    : '<div class="item-history item-history-empty"><span class="history-empty">No transitions yet</span></div>';
+
   li.innerHTML = `
     <div class="item-header">
       <span class="item-title">${escapeHtml(item.title)}</span>
-      <span class="${statusClass}">${escapeHtml(item.status)}</span>
+      <span class="${statusClass}" aria-label="Current status">${escapeHtml(formatStatusLabel(item.status))}</span>
     </div>
     <div class="item-actions">
+      <span class="actions-label">Change status:</span>
       ${quickActions}
       <span class="action-or">or</span>
-      <select class="status-select" data-id="${item.id}">
-        <option value="">Set status…</option>
-        <option value="todo" ${item.status === 'todo' ? 'selected' : ''}>todo</option>
-        <option value="in_progress" ${item.status === 'in_progress' ? 'selected' : ''}>in_progress</option>
-        <option value="done" ${item.status === 'done' ? 'selected' : ''}>done</option>
+      <select class="status-select" data-id="${item.id}" aria-label="Select new status">
+        <option value="">Choose status…</option>
+        ${options}
       </select>
       <button type="button" class="apply-status">Apply</button>
     </div>
+    ${historyHtml}
   `;
 
   li.querySelectorAll('.item-actions button[data-status]').forEach((btn) => {
@@ -111,6 +159,18 @@ function renderItem(item) {
     handleTransition(item.id, status);
   });
 
+  const toggleBtn = li.querySelector('.history-toggle');
+  const historyList = li.querySelector('.history-list');
+  if (toggleBtn && historyList) {
+    toggleBtn.addEventListener('click', () => {
+      const expanded = historyList.hidden;
+      historyList.hidden = !expanded;
+      toggleBtn.setAttribute('aria-expanded', String(expanded));
+      const textSpan = toggleBtn.querySelector('.history-toggle-text');
+      if (textSpan) textSpan.textContent = expanded ? 'Hide transition history' : 'Show transition history';
+    });
+  }
+
   return li;
 }
 
@@ -124,7 +184,7 @@ async function handleTransition(id, status) {
   clearMessage();
   try {
     const { item } = await transitionItem(id, status);
-    showMessage(`Updated to "${item.status}".`, false);
+    showMessage(`Status updated to "${formatStatusLabel(item.status)}".`, false);
     renderItemsList();
   } catch (err) {
     showMessage(err.message || 'Transition failed.', true);
@@ -144,6 +204,15 @@ async function renderItemsList() {
   }
 }
 
+async function init() {
+  try {
+    workflowConfig = await fetchWorkflowConfig();
+  } catch {
+    // keep defaults if server doesn't expose /api/workflow yet
+  }
+  await renderItemsList();
+}
+
 document.getElementById('add-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = document.getElementById('new-title');
@@ -160,5 +229,5 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
   }
 });
 
-// Initial load
-renderItemsList();
+// Initial load: fetch workflow then items
+init();

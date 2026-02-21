@@ -1,0 +1,9 @@
+{
+  "name": "engineering-evaluation",
+  "private": true,
+  "description": "DonaLabs engineering evaluation challenges",
+  "scripts": {
+    "start": "npm start --prefix solutions/morrison-agbeko",
+    "install:solution": "npm install --prefix solutions/morrison-agbeko"
+  }
+}

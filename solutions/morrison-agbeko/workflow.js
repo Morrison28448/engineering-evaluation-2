@@ -1,16 +1,57 @@
 /**
  * Workflow transition logic: valid statuses, allowed transitions, and validation.
+ * Transition rules are loaded from workflow-config.json when present.
  * Error codes: INVALID_STATUS, SELF_TRANSITION, INVALID_TRANSITION
  */
 
-const VALID_STATUSES = Object.freeze(['todo', 'in_progress', 'done']);
+const fs = require('fs');
+const path = require('path');
 
-/** Allowed transitions: fromStatus -> list of valid toStatus values */
-const ALLOWED_TRANSITIONS = Object.freeze({
-  todo: ['in_progress'],
-  in_progress: ['todo', 'done'],
-  done: [],
-});
+const DEFAULT_CONFIG = {
+  validStatuses: ['todo', 'in_progress', 'done'],
+  defaultStatus: 'todo',
+  allowedTransitions: {
+    todo: ['in_progress'],
+    in_progress: ['todo', 'done'],
+    done: [],
+  },
+};
+
+/** Load config from workflow-config.json or use defaults */
+function loadConfig() {
+  const configPath = path.join(__dirname, 'workflow-config.json');
+  try {
+    if (fs.existsSync(configPath)) {
+      const raw = fs.readFileSync(configPath, 'utf8');
+      const config = JSON.parse(raw);
+      const validStatuses = Array.isArray(config.validStatuses) ? config.validStatuses : DEFAULT_CONFIG.validStatuses;
+      const allowedTransitions = config.allowedTransitions && typeof config.allowedTransitions === 'object'
+        ? config.allowedTransitions
+        : DEFAULT_CONFIG.allowedTransitions;
+      return {
+        validStatuses: [...validStatuses],
+        defaultStatus: config.defaultStatus || DEFAULT_CONFIG.defaultStatus,
+        allowedTransitions: { ...allowedTransitions },
+      };
+    }
+  } catch (err) {
+    console.warn('Workflow: could not load workflow-config.json, using defaults:', err.message);
+  }
+  return { ...DEFAULT_CONFIG, allowedTransitions: { ...DEFAULT_CONFIG.allowedTransitions } };
+}
+
+let cachedConfig = null;
+
+function getConfig() {
+  if (!cachedConfig) cachedConfig = loadConfig();
+  return cachedConfig;
+}
+
+/** Reload config (e.g. after editing workflow-config.json). */
+function reloadConfig() {
+  cachedConfig = null;
+  return getConfig();
+}
 
 const ErrorCodes = Object.freeze({
   INVALID_STATUS: 'INVALID_STATUS',
@@ -19,12 +60,16 @@ const ErrorCodes = Object.freeze({
 });
 
 /**
- * Validates and performs a status transition.
+ * Validates and performs a status transition using current config.
  * @param {string} currentStatus - Current status of the item
  * @param {string} nextStatus - Requested new status
  * @returns {{ success: boolean, errorCode?: string, message?: string, newStatus?: string }}
  */
 function transition(currentStatus, nextStatus) {
+  const config = getConfig();
+  const VALID_STATUSES = config.validStatuses;
+  const ALLOWED_TRANSITIONS = config.allowedTransitions;
+
   const from = currentStatus?.toLowerCase?.();
   const to = nextStatus?.toLowerCase?.();
 
@@ -68,15 +113,28 @@ function transition(currentStatus, nextStatus) {
  * Returns the list of statuses that are valid transition targets from the given status.
  */
 function getAllowedNextStatuses(currentStatus) {
+  const config = getConfig();
   const from = currentStatus?.toLowerCase?.();
-  if (!VALID_STATUSES.includes(from)) return [];
-  return [...(ALLOWED_TRANSITIONS[from] || [])];
+  if (!config.validStatuses.includes(from)) return [];
+  return [...(config.allowedTransitions[from] || [])];
+}
+
+/** Returns current valid statuses and default status for API/config endpoint */
+function getWorkflowConfig() {
+  const config = getConfig();
+  return {
+    validStatuses: config.validStatuses,
+    defaultStatus: config.defaultStatus,
+    allowedTransitions: config.allowedTransitions,
+  };
 }
 
 module.exports = {
-  VALID_STATUSES,
-  ALLOWED_TRANSITIONS,
+  loadConfig,
+  getConfig,
+  reloadConfig,
   ErrorCodes,
   transition,
   getAllowedNextStatuses,
+  getWorkflowConfig,
 };

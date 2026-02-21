@@ -1,0 +1,11 @@
+{
+  "validStatuses": ["todo", "in_progress", "blocked", "done", "cancelled"],
+  "defaultStatus": "todo",
+  "allowedTransitions": {
+    "todo": ["in_progress", "cancelled"],
+    "in_progress": ["todo", "blocked", "done"],
+    "blocked": ["todo", "in_progress", "cancelled"],
+    "done": [],
+    "cancelled": ["todo"]
+  }
+}
